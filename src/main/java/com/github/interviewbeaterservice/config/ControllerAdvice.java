@@ -49,6 +49,16 @@ public class ControllerAdvice {
     }
 
     /**
+     * Обработка некорректных значений параметров запроса
+     * @param e исключение {@link IllegalArgumentException}
+     * @return тело ответа с ошибкой 400
+     */
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<Map<String, String>> handleIllegalArgument(IllegalArgumentException e) {
+        return body(HttpStatus.BAD_REQUEST, e.getMessage());
+    }
+
+    /**
      * Обработка ошибок валидации полей DTO
      * @param e исключение {@link MethodArgumentNotValidException}
      * @return тело ответа с ошибкой 400 и списком ошибок по полям

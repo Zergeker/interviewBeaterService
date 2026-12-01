@@ -32,4 +32,14 @@ class ControllerAdviceTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(response.getBody()).containsEntry("error", "Email already registered");
     }
+
+    @Test
+    @DisplayName("Возвращается 400 ошибка с текстом исключения при некорректных параметрах запроса")
+    void illegalArgument_returns400() {
+        ResponseEntity<Map<String, String>> response =
+                advice.handleIllegalArgument(new IllegalArgumentException("Page size must be between 1 and 100, got 101"));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).containsEntry("error", "Page size must be between 1 and 100, got 101");
+    }
 }

@@ -5,8 +5,8 @@ import {
   AnswerSubmissionResult,
   Question,
   getQuestion,
+  listAllQuestions,
   listAnswerOptions,
-  listQuestions,
   submitAnswer,
 } from '@/api/questions';
 import { Button } from '@/components/ui/button';
@@ -33,7 +33,7 @@ export function QuestionPage() {
     setResult(null);
     setError(null);
 
-    Promise.all([getQuestion(questionId), listAnswerOptions(questionId), listQuestions()])
+    Promise.all([getQuestion(questionId), listAnswerOptions(questionId), listAllQuestions()])
       .then(([q, opts, all]) => {
         setQuestion(q);
         setOptions(opts);

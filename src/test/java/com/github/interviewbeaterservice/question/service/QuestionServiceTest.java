@@ -1,5 +1,6 @@
 package com.github.interviewbeaterservice.question.service;
 
+import com.github.interviewbeaterservice.question.dto.QuestionPageResponse;
 import com.github.interviewbeaterservice.question.entity.Category;
 import com.github.interviewbeaterservice.question.entity.Difficulty;
 import com.github.interviewbeaterservice.question.entity.Question;
@@ -10,10 +11,17 @@ import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -25,7 +33,8 @@ import static org.mockito.Mockito.when;
 
 /**
  * Юнит-тесты {@link QuestionService}: сценарии метода create —
- * создание вопроса с резолвом категории и сложности из справочников по имени.
+ * создание вопроса с резолвом категории и сложности из справочников по имени,
+ * а также сценарии метода getPage — постраничная выдача со стабильной сортировкой.
  */
 @ExtendWith(MockitoExtension.class)
 class QuestionServiceTest {
@@ -77,5 +86,55 @@ class QuestionServiceTest {
                 .hasMessageContaining("guru");
 
         verify(questionRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("getPage возвращает DTO с контентом и метаданными страницы и передаёт в репозиторий PageRequest с сортировкой по id")
+    void getPage_returnsPageResponse_andPassesSortedPageRequest() {
+        Question question = Question.builder().title("Что такое JPA?").build();
+        Page<Question> result = new PageImpl<>(List.of(question), PageRequest.of(0, 2), 5);
+
+        when(questionRepository.findAll(any(Pageable.class))).thenReturn(result);
+
+        QuestionPageResponse response = questionService.getPage(0, 2);
+
+        assertThat(response.content()).containsExactly(question);
+        assertThat(response.page()).isZero();
+        assertThat(response.size()).isEqualTo(2);
+        assertThat(response.totalElements()).isEqualTo(5);
+
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(questionRepository).findAll(captor.capture());
+        assertThat(captor.getValue()).isEqualTo(PageRequest.of(0, 2, Sort.by("id")));
+    }
+
+    @Test
+    @DisplayName("getPage бросает IllegalArgumentException при отрицательном номере страницы и не обращается к репозиторию")
+    void getPage_throws_whenPageNegative() {
+        assertThatThrownBy(() -> questionService.getPage(-1, 20))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("-1");
+
+        verify(questionRepository, never()).findAll(any(Pageable.class));
+    }
+
+    @Test
+    @DisplayName("getPage бросает IllegalArgumentException при размере страницы меньше 1 и не обращается к репозиторию")
+    void getPage_throws_whenSizeTooSmall() {
+        assertThatThrownBy(() -> questionService.getPage(0, 0))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("0");
+
+        verify(questionRepository, never()).findAll(any(Pageable.class));
+    }
+
+    @Test
+    @DisplayName("getPage бросает IllegalArgumentException при размере страницы больше 100 и не обращается к репозиторию")
+    void getPage_throws_whenSizeTooLarge() {
+        assertThatThrownBy(() -> questionService.getPage(0, 101))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("101");
+
+        verify(questionRepository, never()).findAll(any(Pageable.class));
     }
 }

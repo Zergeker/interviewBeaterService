@@ -3,10 +3,11 @@
  *
  * Инфраструктура:
  *  - `@/api/questions` замокан целиком (getQuestion / listAnswerOptions /
- *    listQuestions / submitAnswer), сетевых вызовов нет;
+ *    listAllQuestions / submitAnswer), сетевых вызовов нет;
  *  - renderPage() монтирует страницу внутри MemoryRouter на /questions/1,
  *    маршрут «/» заглушен div'ом HOME — по нему проверяется возврат к списку;
- *  - mockLoad() задаёт удачную загрузку: QUESTION_1 + два варианта ответа.
+ *  - mockLoad() задаёт удачную загрузку: QUESTION_1 + два варианта ответа;
+ *    полный список вопросов приходит массивом от listAllQuestions().
  *
  * QUESTION_1/QUESTION_2 содержат category и difficulty: страница рендерит
  * бейджи через QuestionBadges, без этих полей компонент упадёт.
@@ -20,14 +21,14 @@ import { QuestionPage } from '@/pages/QuestionPage';
 vi.mock('@/api/questions', () => ({
   getQuestion: vi.fn(),
   listAnswerOptions: vi.fn(),
-  listQuestions: vi.fn(),
+  listAllQuestions: vi.fn(),
   submitAnswer: vi.fn(),
 }));
-import { getQuestion, listAnswerOptions, listQuestions, submitAnswer } from '@/api/questions';
+import { getQuestion, listAnswerOptions, listAllQuestions, submitAnswer } from '@/api/questions';
 
 const mockedGetQuestion = vi.mocked(getQuestion);
 const mockedListAnswerOptions = vi.mocked(listAnswerOptions);
-const mockedListQuestions = vi.mocked(listQuestions);
+const mockedListAllQuestions = vi.mocked(listAllQuestions);
 const mockedSubmitAnswer = vi.mocked(submitAnswer);
 
 const QUESTION_1 = {
@@ -61,7 +62,7 @@ function renderPage() {
 function mockLoad() {
   mockedGetQuestion.mockResolvedValueOnce(QUESTION_1);
   mockedListAnswerOptions.mockResolvedValueOnce(OPTIONS);
-  mockedListQuestions.mockResolvedValueOnce([QUESTION_1, QUESTION_2]);
+  mockedListAllQuestions.mockResolvedValueOnce([QUESTION_1, QUESTION_2]);
 }
 
 describe('QuestionPage', () => {
@@ -145,7 +146,7 @@ describe('QuestionPage', () => {
     mockLoad();
     mockedGetQuestion.mockResolvedValueOnce(QUESTION_2);
     mockedListAnswerOptions.mockResolvedValueOnce([]);
-    mockedListQuestions.mockResolvedValueOnce([QUESTION_1, QUESTION_2]);
+    mockedListAllQuestions.mockResolvedValueOnce([QUESTION_1, QUESTION_2]);
     mockedSubmitAnswer.mockResolvedValueOnce({
       correct: true,
       selectedAnswerId: 10,
@@ -169,7 +170,7 @@ describe('QuestionPage', () => {
   it('returns to the questions list when "Next question" pressed on the last question', async () => {
     mockedGetQuestion.mockResolvedValueOnce(QUESTION_1);
     mockedListAnswerOptions.mockResolvedValueOnce(OPTIONS);
-    mockedListQuestions.mockResolvedValueOnce([QUESTION_1]);
+    mockedListAllQuestions.mockResolvedValueOnce([QUESTION_1]);
     mockedSubmitAnswer.mockResolvedValueOnce({
       correct: true,
       selectedAnswerId: 10,
@@ -209,7 +210,7 @@ describe('QuestionPage', () => {
   it('shows error message when loading fails', async () => {
     mockedGetQuestion.mockRejectedValueOnce(new Error('boom'));
     mockedListAnswerOptions.mockRejectedValueOnce(new Error('boom'));
-    mockedListQuestions.mockRejectedValueOnce(new Error('boom'));
+    mockedListAllQuestions.mockRejectedValueOnce(new Error('boom'));
     renderPage();
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/failed to load/i);
