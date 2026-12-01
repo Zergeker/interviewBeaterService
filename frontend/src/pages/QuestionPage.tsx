@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AnswerOption,
   AnswerSubmissionResult,
@@ -9,23 +9,35 @@ import {
   listQuestions,
   submitAnswer,
 } from '@/api/questions';
-import { Button } from '@/components/ui/button';
 import { QuestionBadges } from '@/components/QuestionBadges';
+import { Button } from '@/components/ui/button';
+import { addFilter, filtersQueryString, parseFilters } from '@/lib/filters';
 import { cn } from '@/lib/utils';
 
+/**
+ * Страница ответа на вопрос. Фильтры, выбранные на списке, приезжают
+ * в query-string (/questions/42?category=Spring&difficulty=junior) и:
+ *  - ограничивают список вопросов для кнопки «Next question»
+ *    (движемся только по отфильтрованному списку);
+ *  - сохраняются во всех переходах (назад к списку, далее, «Finish»).
+ */
 export function QuestionPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const questionId = Number(id);
 
   const [question, setQuestion] = useState<Question | null>(null);
   const [options, setOptions] = useState<AnswerOption[] | null>(null);
-  const [allQuestions, setAllQuestions] = useState<Question[] | null>(null);
+  const [questionList, setQuestionList] = useState<Question[] | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [result, setResult] = useState<AnswerSubmissionResult | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const filters = useMemo(() => parseFilters(searchParams), [searchParams]);
+
+  // Загрузка самого вопроса: сбрасывается при смене questionId.
   useEffect(() => {
     setQuestion(null);
     setOptions(null);
@@ -33,20 +45,28 @@ export function QuestionPage() {
     setResult(null);
     setError(null);
 
-    Promise.all([getQuestion(questionId), listAnswerOptions(questionId), listQuestions()])
-      .then(([q, opts, all]) => {
+    Promise.all([getQuestion(questionId), listAnswerOptions(questionId)])
+      .then(([q, opts]) => {
         setQuestion(q);
         setOptions(opts);
-        setAllQuestions(all);
       })
       .catch(() => setError('Failed to load question.'));
   }, [questionId]);
 
+  // Загрузка отфильтрованного списка — только для расчёта «Next question»,
+  // поэтому ошибка здесь не фатальна и молча игнорируется. Перечитывается
+  // при смене фильтров (смена вопроса — нет: список от этого не зависит).
+  useEffect(() => {
+    listQuestions(filters)
+      .then(setQuestionList)
+      .catch(() => {});
+  }, [filters]);
+
   const nextQuestion = useMemo(() => {
-    if (!allQuestions || !question) return null;
-    const index = allQuestions.findIndex((q) => q.id === question.id);
-    return index >= 0 && index + 1 < allQuestions.length ? allQuestions[index + 1] : null;
-  }, [allQuestions, question]);
+    if (!questionList || !question) return null;
+    const index = questionList.findIndex((q) => q.id === question.id);
+    return index >= 0 && index + 1 < questionList.length ? questionList[index + 1] : null;
+  }, [questionList, question]);
 
   async function handleSubmit() {
     if (selectedId === null) return;
@@ -59,6 +79,16 @@ export function QuestionPage() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  /** Клик по бейджу категории: к списку с фильтром, добавленным к текущим. */
+  function handleCategoryClick(name: string) {
+    navigate('/' + filtersQueryString(addFilter(filters, 'category', name)));
+  }
+
+  /** Клик по бейджу сложности: к списку с фильтром, добавленным к текущим. */
+  function handleDifficultyClick(name: string) {
+    navigate('/' + filtersQueryString(addFilter(filters, 'difficulty', name)));
   }
 
   function optionClasses(option: AnswerOption): string {
@@ -83,7 +113,9 @@ export function QuestionPage() {
   return (
     <div className="mx-auto max-w-2xl px-4 py-10">
       <div className="mb-6">
-        <Link to="/" className="text-sm text-blue-600 hover:underline">← All questions</Link>
+        <Link to={'/' + filtersQueryString(filters)} className="text-sm text-blue-600 hover:underline">
+          ← All questions
+        </Link>
       </div>
 
       {error && <p className="text-sm text-red-600" role="alert">{error}</p>}
@@ -95,7 +127,11 @@ export function QuestionPage() {
       {question && (
         <>
           <div className="mb-4">
-            <QuestionBadges question={question} />
+            <QuestionBadges
+              question={question}
+              onCategoryClick={handleCategoryClick}
+              onDifficultyClick={handleDifficultyClick}
+            />
           </div>
 
           <h1 className="mb-6 text-2xl font-semibold text-gray-900">{question.title}</h1>
@@ -130,11 +166,19 @@ export function QuestionPage() {
             <div className="mt-6 flex gap-2">
               <Button
                 type="button"
-                onClick={() => navigate(nextQuestion ? `/questions/${nextQuestion.id}` : '/')}
+                onClick={() => navigate(
+                  nextQuestion
+                    ? `/questions/${nextQuestion.id}${filtersQueryString(filters)}`
+                    : '/' + filtersQueryString(filters),
+                )}
               >
                 Next question
               </Button>
-              <Button type="button" variant="secondary" onClick={() => navigate('/')}>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => navigate('/' + filtersQueryString(filters))}
+              >
                 Finish
               </Button>
             </div>

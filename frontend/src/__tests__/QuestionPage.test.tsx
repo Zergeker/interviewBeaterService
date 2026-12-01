@@ -4,17 +4,27 @@
  * Инфраструктура:
  *  - `@/api/questions` замокан целиком (getQuestion / listAnswerOptions /
  *    listQuestions / submitAnswer), сетевых вызовов нет;
- *  - renderPage() монтирует страницу внутри MemoryRouter на /questions/1,
- *    маршрут «/» заглушен div'ом HOME — по нему проверяется возврат к списку;
+ *  - renderPage() монтирует страницу внутри MemoryRouter на /questions/1
+ *    (или на переданном адресе с фильтрами), маршрут «/» заглушен HomeStub —
+ *    по нему проверяется возврат к списку И адрес возврата (LOCATION:...);
  *  - mockLoad() задаёт удачную загрузку: QUESTION_1 + два варианта ответа.
  *
  * QUESTION_1/QUESTION_2 содержат category и difficulty: страница рендерит
  * бейджи через QuestionBadges, без этих полей компонент упадёт.
+ *
+ * Фильтры из query-string (/questions/1?category=Spring&difficulty=middle)
+ * передаются в listQuestions и переносятся в переходах
+ * «Next question»/«Finish»/назад и при кликах по бейджам.
+ *
+ * beforeEach — resetAllMocks (а не clearAllMocks): тесты насаживают
+ * mockResolvedValueOnce (в т.ч. «лишний» ответ listQuestions для перехода
+ * к следующему вопросу, который реализация может не потребить) — их надо
+ * снимать между тестами, иначе они утекают в следующий тест.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QuestionPage } from '@/pages/QuestionPage';
 
 vi.mock('@/api/questions', () => ({
@@ -47,12 +57,24 @@ const OPTIONS = [
   { id: 11, text: 'Direct Injection' },
 ];
 
-function renderPage() {
+/** Заглушка роута «/»: печатает HOME и адрес (pathname + search) возврата. */
+function HomeStub() {
+  const location = useLocation();
+  return (
+    <>
+      <div>HOME</div>
+      <div>{`LOCATION:${location.pathname}${location.search}`}</div>
+    </>
+  );
+}
+
+/** Монтирует страницу на /questions/1 или на переданном адресе с фильтрами. */
+function renderPage(initialEntry = '/questions/1') {
   return render(
-    <MemoryRouter initialEntries={['/questions/1']}>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <Routes>
         <Route path="/questions/:id" element={<QuestionPage />} />
-        <Route path="/" element={<div>HOME</div>} />
+        <Route path="/" element={<HomeStub />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -66,7 +88,7 @@ function mockLoad() {
 
 describe('QuestionPage', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
   });
 
   // Заголовок и варианты ответа; submit задизейблен, пока не выбран вариант.
@@ -134,7 +156,7 @@ describe('QuestionPage', () => {
     const chosen = await screen.findByRole('button', { name: 'Direct Injection' });
     expect(chosen).toHaveClass('bg-red-50');
     expect(chosen).toHaveClass('border-red-500');
-    const correct = screen.getByRole('button', { name: 'Dependency Injection' });
+    const correct = await screen.findByRole('button', { name: 'Dependency Injection' });
     expect(correct).toHaveClass('bg-green-50');
     expect(correct).toHaveClass('border-green-500');
     expect(screen.getByText('DI is a pattern')).toBeInTheDocument();
@@ -213,5 +235,85 @@ describe('QuestionPage', () => {
     renderPage();
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/failed to load/i);
+  });
+
+  // ---- Фильтрация ----
+
+  // Фильтры из query-string страницы вопроса передаются в listQuestions;
+  // самих чипов на странице вопроса нет — фильтр виден только кликабельными
+  // бейджами вопроса (чипы остаются на странице списка).
+  it('passes URL filters to listQuestions and renders no chips', async () => {
+    mockLoad();
+    renderPage('/questions/1?category=Spring&difficulty=middle');
+
+    expect(await screen.findByText('What is DI?')).toBeInTheDocument();
+    expect(mockedListQuestions).toHaveBeenCalledWith({ categories: ['Spring'], difficulties: ['middle'] });
+    expect(screen.queryByRole('button', { name: /Убрать фильтр/ })).not.toBeInTheDocument();
+    // Бейджи вопроса остались и кликабельны.
+    expect(screen.getByRole('button', { name: 'Spring' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'middle+' })).toBeInTheDocument();
+  });
+
+  // «Next question» с фильтрами: грузится следующий вопрос (getQuestion(2)),
+  // последний вызов listQuestions — с теми же фильтрами (переносятся).
+  it('carries the filters over to the next question', async () => {
+    mockLoad();
+    mockedGetQuestion.mockResolvedValueOnce(QUESTION_2);
+    mockedListAnswerOptions.mockResolvedValueOnce(OPTIONS);
+    // «ещё один» ответ listQuestions — на случай перечитки списка
+    // (реализация может не потребить его: список не зависит от вопроса).
+    mockedListQuestions.mockResolvedValueOnce([QUESTION_1, QUESTION_2]);
+    mockedSubmitAnswer.mockResolvedValueOnce({
+      correct: true,
+      selectedAnswerId: 10,
+      correctAnswerId: 10,
+      description: 'ok',
+    });
+    const user = userEvent.setup();
+    renderPage('/questions/1?category=Spring&difficulty=middle');
+
+    await user.click(await screen.findByRole('button', { name: 'Dependency Injection' }));
+    await user.click(screen.getByRole('button', { name: /submit/i }));
+    await user.click(await screen.findByRole('button', { name: /next question/i }));
+
+    await waitFor(() => {
+      expect(mockedGetQuestion).toHaveBeenCalledWith(2);
+    });
+    expect(mockedListQuestions).toHaveBeenLastCalledWith({ categories: ['Spring'], difficulties: ['middle'] });
+    expect(await screen.findByText('What is AOP?')).toBeInTheDocument();
+  });
+
+  // Клик по бейджу категории уводит на список с накопленным фильтром.
+  it('navigates to the list with the added filter when the category badge is clicked', async () => {
+    mockLoad();
+    const user = userEvent.setup();
+    renderPage('/questions/1');
+
+    expect(await screen.findByText('What is DI?')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Spring' }));
+
+    expect(await screen.findByText('LOCATION:/?category=Spring')).toBeInTheDocument();
+  });
+
+  // «Next question» на последнем вопросе отфильтрованного списка возвращает
+  // к списку, СОХРАНЯЯ query-string.
+  it('returns to the list with the query string preserved on the last question', async () => {
+    mockedGetQuestion.mockResolvedValueOnce(QUESTION_1);
+    mockedListAnswerOptions.mockResolvedValueOnce(OPTIONS);
+    mockedListQuestions.mockResolvedValueOnce([QUESTION_1]);
+    mockedSubmitAnswer.mockResolvedValueOnce({
+      correct: true,
+      selectedAnswerId: 10,
+      correctAnswerId: 10,
+      description: 'ok',
+    });
+    const user = userEvent.setup();
+    renderPage('/questions/1?category=Spring');
+
+    await user.click(await screen.findByRole('button', { name: 'Dependency Injection' }));
+    await user.click(screen.getByRole('button', { name: /submit/i }));
+    await user.click(await screen.findByRole('button', { name: /next question/i }));
+
+    expect(await screen.findByText('LOCATION:/?category=Spring')).toBeInTheDocument();
   });
 });

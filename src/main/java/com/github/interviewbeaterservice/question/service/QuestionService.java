@@ -6,6 +6,7 @@ import com.github.interviewbeaterservice.question.entity.Question;
 import com.github.interviewbeaterservice.question.repository.CategoryRepository;
 import com.github.interviewbeaterservice.question.repository.DifficultyRepository;
 import com.github.interviewbeaterservice.question.repository.QuestionRepository;
+import com.github.interviewbeaterservice.question.repository.QuestionSpecifications;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -32,12 +33,32 @@ public class QuestionService {
     }
 
     /**
-     * Получение списка всех вопросов
+     * Получение списка вопросов с опциональной фильтрацией по категориям и сложностям.
+     * <p>
+     * Несколько значений одного фильтра объединяются по ИЛИ (подходит вопрос,
+     * совпадающий с любым из них), фильтры разных типов — по И. Null и пустые
+     * строки в списках игнорируются; если после этого оба списка пусты, фильтры
+     * не применяются и возвращаются все вопросы (обратная совместимость).
+     * Неизвестные названия категорий/сложностей ни с чем не совпадают —
+     * ошибки при этом не бросается, просто возвращается пустой результат.
+     * @param categories список названий категорий; может быть null
+     * @param difficulties список названий сложностей; может быть null
      * @return список объектов типа {@link Question}
      */
     @Transactional(readOnly = true)
-    public List<Question> getAll() {
-        return questionRepository.findAll();
+    public List<Question> getAll(List<String> categories, List<String> difficulties) {
+        if (hasNoMeaningfulValues(categories) && hasNoMeaningfulValues(difficulties)) {
+            return questionRepository.findAll();
+        }
+
+        return questionRepository.findAll(QuestionSpecifications.matchesFilters(categories, difficulties));
+    }
+
+    /**
+     * Проверяет, что список не содержит ни одного значимого значения (null или пустой список).
+     */
+    private static boolean hasNoMeaningfulValues(List<String> values) {
+        return values == null || values.stream().allMatch(value -> value == null || value.isBlank());
     }
 
     /**

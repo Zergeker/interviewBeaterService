@@ -30,8 +30,26 @@ export interface AnswerSubmissionResult {
   description: string | null;
 }
 
-export async function listQuestions(): Promise<Question[]> {
-  const { data } = await api.get<Question[]>('/questions');
+/**
+ * Фильтры списка вопросов: выбранные категории и сложности.
+ * Несколько значений одного параметра объединяются по ИЛИ,
+ * категория + сложность — по И.
+ */
+export interface QuestionFilters {
+  categories: string[];
+  difficulties: string[];
+}
+
+export async function listQuestions(filters?: QuestionFilters): Promise<Question[]> {
+  // Повторяющиеся параметры сериализуем через URLSearchParams: по одному
+  // category/difficulty на каждое значение (?category=A&category=B).
+  const params = new URLSearchParams();
+  filters?.categories.forEach((name) => params.append('category', name));
+  filters?.difficulties.forEach((name) => params.append('difficulty', name));
+  // Пустые/отсутствующие фильтры → запрос вообще без параметров (обратная совместимость).
+  const { data } = await api.get<Question[]>('/questions', {
+    params: params.toString() ? params : undefined,
+  });
   return data;
 }
 
