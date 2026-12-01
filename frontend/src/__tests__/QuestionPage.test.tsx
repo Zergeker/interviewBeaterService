@@ -1,3 +1,17 @@
+/**
+ * Тесты QuestionPage — страница ответа на вопрос (роут /questions/:id).
+ *
+ * Инфраструктура:
+ *  - `@/api/questions` замокан целиком (getQuestion / listAnswerOptions /
+ *    listAllQuestions / submitAnswer), сетевых вызовов нет;
+ *  - renderPage() монтирует страницу внутри MemoryRouter на /questions/1,
+ *    маршрут «/» заглушен div'ом HOME — по нему проверяется возврат к списку;
+ *  - mockLoad() задаёт удачную загрузку: QUESTION_1 + два варианта ответа;
+ *    полный список вопросов приходит массивом от listAllQuestions().
+ *
+ * QUESTION_1/QUESTION_2 содержат category и difficulty: страница рендерит
+ * бейджи через QuestionBadges, без этих полей компонент упадёт.
+ */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -7,18 +21,28 @@ import { QuestionPage } from '@/pages/QuestionPage';
 vi.mock('@/api/questions', () => ({
   getQuestion: vi.fn(),
   listAnswerOptions: vi.fn(),
-  listQuestions: vi.fn(),
+  listAllQuestions: vi.fn(),
   submitAnswer: vi.fn(),
 }));
-import { getQuestion, listAnswerOptions, listQuestions, submitAnswer } from '@/api/questions';
+import { getQuestion, listAnswerOptions, listAllQuestions, submitAnswer } from '@/api/questions';
 
 const mockedGetQuestion = vi.mocked(getQuestion);
 const mockedListAnswerOptions = vi.mocked(listAnswerOptions);
-const mockedListQuestions = vi.mocked(listQuestions);
+const mockedListAllQuestions = vi.mocked(listAllQuestions);
 const mockedSubmitAnswer = vi.mocked(submitAnswer);
 
-const QUESTION_1 = { id: 1, title: 'What is DI?' };
-const QUESTION_2 = { id: 2, title: 'What is AOP?' };
+const QUESTION_1 = {
+  id: 1,
+  title: 'What is DI?',
+  category: { id: 2, name: 'Spring' },
+  difficulty: { id: 3, name: 'middle+', level: 3 },
+};
+const QUESTION_2 = {
+  id: 2,
+  title: 'What is AOP?',
+  category: { id: 2, name: 'Spring' },
+  difficulty: { id: 2, name: 'middle', level: 2 },
+};
 const OPTIONS = [
   { id: 10, text: 'Dependency Injection' },
   { id: 11, text: 'Direct Injection' },
@@ -38,7 +62,7 @@ function renderPage() {
 function mockLoad() {
   mockedGetQuestion.mockResolvedValueOnce(QUESTION_1);
   mockedListAnswerOptions.mockResolvedValueOnce(OPTIONS);
-  mockedListQuestions.mockResolvedValueOnce([QUESTION_1, QUESTION_2]);
+  mockedListAllQuestions.mockResolvedValueOnce([QUESTION_1, QUESTION_2]);
 }
 
 describe('QuestionPage', () => {
@@ -46,6 +70,7 @@ describe('QuestionPage', () => {
     vi.clearAllMocks();
   });
 
+  // Заголовок и варианты ответа; submit задизейблен, пока не выбран вариант.
   it('renders question title, options and disabled submit until an option is chosen', async () => {
     mockLoad();
     renderPage();
@@ -56,6 +81,19 @@ describe('QuestionPage', () => {
     expect(screen.getByRole('button', { name: /submit/i })).toBeDisabled();
   });
 
+  // Коммит 1aff8d7: рядом с заголовком рендерятся бейджи категории (Spring)
+  // и сложности (middle+).
+  it('renders category and difficulty widgets for the question', async () => {
+    mockLoad();
+    renderPage();
+
+    expect(await screen.findByText('What is DI?')).toBeInTheDocument();
+    expect(screen.getByText('Spring')).toBeInTheDocument();
+    expect(screen.getByText('middle+')).toBeInTheDocument();
+  });
+
+  // Верный ответ: выбранный вариант зеленеет, показывается описание,
+  // появляются кнопки Next question / Finish (submit исчезает).
   it('highlights the chosen answer green and shows description when correct', async () => {
     mockLoad();
     mockedSubmitAnswer.mockResolvedValueOnce({
@@ -79,6 +117,7 @@ describe('QuestionPage', () => {
     expect(screen.getByRole('button', { name: /finish/i })).toBeInTheDocument();
   });
 
+  // Неверный ответ: выбранный вариант краснеет, верный зеленеет, описание видно.
   it('highlights the wrong answer red and the correct one green when incorrect', async () => {
     mockLoad();
     mockedSubmitAnswer.mockResolvedValueOnce({
@@ -102,11 +141,12 @@ describe('QuestionPage', () => {
     expect(screen.getByText('DI is a pattern')).toBeInTheDocument();
   });
 
+  // «Next question» грузит следующий вопрос из списка (getQuestion(2)).
   it('navigates to the next question on "Next question"', async () => {
     mockLoad();
     mockedGetQuestion.mockResolvedValueOnce(QUESTION_2);
     mockedListAnswerOptions.mockResolvedValueOnce([]);
-    mockedListQuestions.mockResolvedValueOnce([QUESTION_1, QUESTION_2]);
+    mockedListAllQuestions.mockResolvedValueOnce([QUESTION_1, QUESTION_2]);
     mockedSubmitAnswer.mockResolvedValueOnce({
       correct: true,
       selectedAnswerId: 10,
@@ -126,10 +166,11 @@ describe('QuestionPage', () => {
     expect(await screen.findByText('What is AOP?')).toBeInTheDocument();
   });
 
+  // «Next question» на последнем вопросе возвращает к списку (маршрут HOME).
   it('returns to the questions list when "Next question" pressed on the last question', async () => {
     mockedGetQuestion.mockResolvedValueOnce(QUESTION_1);
     mockedListAnswerOptions.mockResolvedValueOnce(OPTIONS);
-    mockedListQuestions.mockResolvedValueOnce([QUESTION_1]);
+    mockedListAllQuestions.mockResolvedValueOnce([QUESTION_1]);
     mockedSubmitAnswer.mockResolvedValueOnce({
       correct: true,
       selectedAnswerId: 10,
@@ -146,6 +187,7 @@ describe('QuestionPage', () => {
     expect(await screen.findByText('HOME')).toBeInTheDocument();
   });
 
+  // «Finish» возвращает к списку вопросов.
   it('returns to the questions list when "Finish" pressed', async () => {
     mockLoad();
     mockedSubmitAnswer.mockResolvedValueOnce({
@@ -164,10 +206,11 @@ describe('QuestionPage', () => {
     expect(await screen.findByText('HOME')).toBeInTheDocument();
   });
 
+  // Ошибка загрузки показывается как alert.
   it('shows error message when loading fails', async () => {
     mockedGetQuestion.mockRejectedValueOnce(new Error('boom'));
     mockedListAnswerOptions.mockRejectedValueOnce(new Error('boom'));
-    mockedListQuestions.mockRejectedValueOnce(new Error('boom'));
+    mockedListAllQuestions.mockRejectedValueOnce(new Error('boom'));
     renderPage();
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/failed to load/i);

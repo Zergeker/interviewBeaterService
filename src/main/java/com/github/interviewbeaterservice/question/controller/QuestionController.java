@@ -1,5 +1,6 @@
 package com.github.interviewbeaterservice.question.controller;
 
+import com.github.interviewbeaterservice.question.dto.QuestionPageResponse;
 import com.github.interviewbeaterservice.question.entity.Question;
 import com.github.interviewbeaterservice.question.service.QuestionService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -14,10 +15,9 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.util.List;
 
 @RestController
 @RequestMapping("/questions")
@@ -27,10 +27,11 @@ public class QuestionController {
 
     private final QuestionService questionService;
 
-    @Operation(summary = "Получение списка всех вопросов")
+    @Operation(summary = "Получение страницы вопросов")
     @GetMapping
-    public List<Question> getAll() {
-        return questionService.getAll();
+    public QuestionPageResponse getPage(@RequestParam(defaultValue = "0") int page,
+                                        @RequestParam(defaultValue = "20") int size) {
+        return questionService.getPage(page, size);
     }
 
     @Operation(summary = "Получение вопроса по ID")
@@ -43,7 +44,7 @@ public class QuestionController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public Question create(@RequestBody QuestionRequest request) {
-        return questionService.create(request.title(), request.category());
+        return questionService.create(request.title(), request.category(), request.difficulty());
     }
 
     @Operation(summary = "Редактирование заголовка вопроса")
@@ -60,6 +61,6 @@ public class QuestionController {
         return ResponseEntity.noContent().build();
     }
 
-    public record QuestionRequest(String title, String category) {
+    public record QuestionRequest(String title, String category, String difficulty) {
     }
 }
